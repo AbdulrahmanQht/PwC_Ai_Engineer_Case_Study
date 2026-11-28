@@ -1,0 +1,139 @@
+{
+  "schema_version": "1.0",
+  "repository_url": "https://github.com/AbdulrahmanQht/TracePilot-Ai",
+  "commit_sha": "0351cf64aa88eac4b8c3447900995aaf10e19bd3",
+  "status": "completed",
+  "error": null,
+  "findings": [
+    {
+      "line_start": 78,
+      "line_end": 78,
+      "id": "F-001",
+      "title": "Hardcoded default JWT signing secret",
+      "severity": "high",
+      "category": "hardcoded-secret",
+      "file_path": "docker-compose.yml",
+      "quote": "      JWT_SECRET: ${JWT_SECRET:-7X60QC3A3ai0E7KLe7QUQMi4qSd7FEIlD2ifSkwIj8LiV+RFVTxceAbJI0/HZfvl7C864tstP7x4HU8Od94CLQ==}",
+      "explanation": "Line 78 commits a high-entropy, base64-looking value as the fallback JWT signing secret. It is not a placeholder like 'changeme' and appears to be a real generated key. Any deployment that does not override JWT_SECRET will sign tokens with this publicly known value, letting an attacker forge valid JWTs and impersonate users. The path is visible: the default flows into the backend's JWT_SECRET environment variable.",
+      "remediation": "Remove the hardcoded default from line 78 and require JWT_SECRET to be supplied via env_file/secret; rotate the exposed key since it is now public; consider using Docker secrets or a secret manager.",
+      "confidence": "medium"
+    },
+    {
+      "line_start": 18,
+      "line_end": 23,
+      "id": "F-002",
+      "title": "OTLP exporter uses insecure gRPC transport",
+      "severity": "medium",
+      "category": "tls-verification-disabled",
+      "file_path": "ai-worker/telemetry.py",
+      "quote": "OTLPSpanExporter(\n                    endpoint=os.getenv(\n                        \"OTEL_EXPORTER_OTLP_ENDPOINT\", \"http://localhost:4317\"\n                    ),\n                    insecure=True,\n                )",
+      "explanation": "Lines 18-23 and 36-41 construct OTLPSpanExporter with insecure=True, which disables TLS for the gRPC transport. The endpoint is configurable via the OTEL_EXPORTER_OTLP_ENDPOINT environment variable (lines 19-21, 37-39), so if an operator points it at a remote collector, trace data (potentially containing sensitive audit content) is transmitted in plaintext and is subject to interception or spoofing. The default is localhost, which limits exposure, but the insecure flag applies unconditionally to any configured endpoint.",
+      "remediation": "Remove insecure=True and let the exporter use TLS by default, or make it conditional on an explicit opt-in env var (e.g., only for localhost). Use https:// endpoints and configure CA certificates for the collector.",
+      "confidence": "medium"
+    },
+    {
+      "line_start": 9,
+      "line_end": 13,
+      "id": "F-003",
+      "title": "Postgres exposed with default weak password",
+      "severity": "medium",
+      "category": "insecure-config",
+      "file_path": "docker-compose.yml",
+      "quote": "      POSTGRES_USER: ${DB_USERNAME:-tracepilot}\n      POSTGRES_PASSWORD: ${DB_PASSWORD:-tracepilot}\n      POSTGRES_DB: ${DB_NAME:-tracepilot_db}\n    ports:\n      - \"5432:5432\"",
+      "explanation": "Lines 9-10 set the Postgres user and password to a trivial default (tracepilot) when DB_USERNAME/DB_PASSWORD are unset, and line 13 publishes port 5432 to the host on all interfaces. A deployment that doesn't override these env vars exposes a database reachable from the network with a guessable password, allowing unauthorized access. Severity is medium rather than high because it requires the operator to leave defaults unset and the host to be network-reachable.",
+      "remediation": "Remove the weak password default (require DB_PASSWORD to be set, failing fast if absent), and bind the port to localhost only (e.g. \"127.0.0.1:5432:5432\") or remove the host port mapping entirely so only internal services can reach the DB.",
+      "confidence": "medium"
+    },
+    {
+      "line_start": 27,
+      "line_end": 31,
+      "id": "F-004",
+      "title": "RabbitMQ default guest credentials exposed",
+      "severity": "medium",
+      "category": "insecure-config",
+      "file_path": "docker-compose.yml",
+      "quote": "      RABBITMQ_DEFAULT_USER: ${RABBITMQ_USERNAME:-guest}\n      RABBITMQ_DEFAULT_PASS: ${RABBITMQ_PASSWORD:-guest}\n    ports:\n      - \"5671:5671\"\n      - \"15671:15671\"",
+      "explanation": "Lines 27-28 default the RabbitMQ user/password to guest/guest, and lines 29-31 publish broker ports to the host. If the env vars are unset, the broker is reachable with well-known default credentials, enabling unauthorized access to queues and the management interface. Note the published ports (5671/15671) are the TLS ports, which limits exploitability somewhat, hence medium.",
+      "remediation": "Remove the guest/guest defaults and require RABBITMQ_USERNAME/RABBITMQ_PASSWORD to be provided; bind published ports to localhost or remove them; disable the guest account for remote access.",
+      "confidence": "medium"
+    },
+    {
+      "line_start": 3,
+      "line_end": 3,
+      "id": "F-005",
+      "title": "Build pipeline pipes remote script to bash",
+      "severity": "medium",
+      "category": "insecure-config",
+      "file_path": "netlify.toml",
+      "quote": "  command = \"curl -fsSL https://bun.sh/install | bash && export PATH=\\\"$HOME/.bun/bin:$PATH\\\" && bun install --frozen-lockfile && bun run build\"",
+      "explanation": "Line 3 pipes a remote script fetched over HTTPS from bun.sh directly into bash during the CI build, with no checksum or signature verification. If that endpoint or the TLS path is compromised, arbitrary code executes in the build environment with access to build secrets and deployment credentials. The input is not attacker-controlled per request, so this is a supply-chain/CI hardening risk rather than a direct injection, warranting medium.",
+      "remediation": "Pin the Bun installer to a specific version and verify a published checksum or signature before executing, or use a pinned container image / preinstalled Bun instead of curl|bash.",
+      "confidence": "medium"
+    },
+    {
+      "line_start": 72,
+      "line_end": 72,
+      "id": "F-006",
+      "title": "CSP allows unsafe-eval on API endpoints",
+      "severity": "low",
+      "category": "insecure-config",
+      "file_path": "ai-worker/app/main.py",
+      "quote": "\"script-src 'self' 'unsafe-eval'; \"",
+      "explanation": "Line 72 sets script-src 'self' 'unsafe-eval' for all non-docs routes. This is a hardening weakness: if any HTML is ever served from this origin, unsafe-eval weakens XSS mitigation. No attacker-controlled input path to code execution is shown, so severity stays low.",
+      "remediation": "Remove 'unsafe-eval' from the general CSP on line 72; keep it only in the docs-specific CSP if strictly required.",
+      "confidence": "medium"
+    },
+    {
+      "line_start": 86,
+      "line_end": 90,
+      "id": "F-007",
+      "title": "Client IP taken from spoofable headers for logging",
+      "severity": "low",
+      "category": "insecure-config",
+      "file_path": "ai-worker/app/main.py",
+      "quote": "client_host = (\n            request.headers.get(\"cf-connecting-ip\")\n            or request.headers.get(\"x-forwarded-for\", \"\").split(\",\")[0]\n            or (request.client.host if request.client else \"-\")\n        )",
+      "explanation": "Lines 86-89 read cf-connecting-ip and x-forwarded-for directly from request headers, which clients can set arbitrarily, and lines 94-96/101-103 interpolate that value into log lines. This allows forging client IPs in logs and log injection via newline characters, undermining audit trails. Impact is limited to logging, so low.",
+      "remediation": "Only trust forwarded headers when the request comes from a known proxy, and sanitize/strip control characters from client_host before logging.",
+      "confidence": "medium"
+    }
+  ],
+  "coverage": {
+    "files_discovered": 261,
+    "files_reviewable": 25,
+    "files_reviewed": 25,
+    "skipped_files": [
+      {
+        "path": "backend/opentelemetry-javaagent.jar",
+        "reason": "BINARY"
+      },
+      {
+        "path": "backend/gradle/wrapper/gradle-wrapper.jar",
+        "reason": "BINARY"
+      }
+    ],
+    "skipped_counts": {
+      "BINARY": 2,
+      "UNSUPPORTED_FILE_TYPE": 234
+    },
+    "chunks_planned": 2,
+    "chunks_completed": 2,
+    "chunks_failed": 0,
+    "model_calls_used": 7,
+    "model_calls_limit": 40,
+    "limits_reached": [],
+    "candidates_found": 9,
+    "candidates_rejected_by_validator": {},
+    "candidates_rejected_by_reviewer": 2,
+    "candidates_unreviewed": 0
+  },
+  "incomplete_reasons": [],
+  "limitations": [
+    "Static review only: repository code was read as text and never executed.",
+    "The Reviewer sees one file at a time, so issues that depend on code in other files may be missed or misjudged.",
+    "Findings come from language models: false positives and missed issues are possible, and results can vary between runs.",
+    "Repository content is treated as untrusted data, but prompt injection cannot be ruled out as an influence on model verdicts.",
+    "Quotes are copied verbatim from the repository and may contain real secrets; treat this report as sensitive.",
+    "Only the default branch head at review time was analyzed.",
+    "234 file(s) of unsupported types were not reviewed (only Python source and a small set of config file types are in scope)."
+  ]
+}

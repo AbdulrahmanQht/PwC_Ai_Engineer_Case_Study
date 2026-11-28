@@ -1,0 +1,38 @@
+[llm]
+base_url = 'https://api.deepseek.com'
+investigator_model = 'REPLACE_WITH_MODEL_NAME'
+reviewer_model = 'REPLACE_WITH_MODEL_NAME'
+timeout_seconds = 60
+max_retries = 2
+temperature = 0.0
+thinking = false
+max_output_tokens = 8192
+
+[limits]
+max_file_bytes = 200000
+max_files_considered = 5000
+max_chunk_chars = 60000
+max_total_chars = 800000
+max_model_calls = 40              # counts every attempt, including retries
+reserved_for_review = 12          # calls kept back for the Reviewer
+max_candidates_per_review_call = 5
+max_repo_size_mb = 300
+clone_timeout_seconds = 120
+preflight_timeout_seconds = 10
+
+[selection]
+ignore_dirs = ['.git', '.venv', 'venv', 'env', 'node_modules', 'site-packages', '__pycache__', 'dist', 'build', '.tox', '.mypy_cache']
+deprioritize_dirs = ['tests', 'test', 'docs', 'examples']
+review_config_files = true
+config_file_patterns = ['.env*', '*.ini', '*.cfg', '*.toml', '*.yaml', '*.yml', '*.json']
+config_exclude_names = ['package-lock.json', 'composer.lock']
+
+[evidence]
+max_line_span = 30
+max_quote_chars = 600
+min_quote_chars = 6
+
+[languages.python]
+extensions = ['.py']
+categories = [...]     # hardcoded-secret, command-injection, sql-injection, ... (see the example file)
+prompt_hints = '...'
