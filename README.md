@@ -45,7 +45,7 @@ A command-line tool that takes a public GitHub repository URL, reviews its Pytho
 
 ## Installation
 
-Run these from the project root. Both options create an isolated virtual environment and install the pinned dependencies from `requirements.txt`.
+Run these from the project root. This creates an isolated virtual environment and install the pinned dependencies from `requirements.txt`.
 
 ### pip and venv
 
@@ -107,13 +107,13 @@ Copy the example and edit it:
 cp config.example.toml config.toml
 ```
 
-`config.example.toml` contains no credentials. The model names are placeholders you must set (`[Unverified]` check the model names listed on your DeepSeek account; `python scripts/smoke_deepseek.py` lists them).
+`config.example.toml` contains no credentials. Set investigator_model and reviewer_model to model names available on your DeepSeek account (python scripts/smoke_deepseek.py lists them).
 
 ```toml
 [llm]
 base_url = 'https://api.deepseek.com'
-investigator_model = 'REPLACE_WITH_MODEL_NAME'
-reviewer_model = 'REPLACE_WITH_MODEL_NAME'
+investigator_model = 'deepseek-flash'   # list names with scripts/smoke_deepseek.py
+reviewer_model = 'deepseek-flash'
 timeout_seconds = 60
 max_retries = 2
 temperature = 0.0
@@ -135,7 +135,7 @@ preflight_timeout_seconds = 10
 [selection]
 ignore_dirs = ['.git', '.venv', 'venv', 'env', 'node_modules', 'site-packages', '__pycache__', 'dist', 'build', '.tox', '.mypy_cache']
 deprioritize_dirs = ['tests', 'test', 'docs', 'examples']
-review_config_files = true
+review_config_files = true        # only reviewed alongside at least one .py file
 config_file_patterns = ['.env*', '*.ini', '*.cfg', '*.toml', '*.yaml', '*.yml', '*.json']
 config_exclude_names = ['package-lock.json', 'composer.lock']
 
@@ -146,8 +146,8 @@ min_quote_chars = 6
 
 [languages.python]
 extensions = ['.py']
-categories = [...]     # hardcoded-secret, command-injection, sql-injection, ... (see the example file)
-prompt_hints = '...'
+categories = ['hardcoded-secret', 'command-injection', 'sql-injection', 'code-injection', 'unsafe-deserialization', 'path-traversal', 'ssrf', 'insecure-crypto', 'tls-verification-disabled', 'debug-mode-enabled', 'xss', 'insecure-config']
+prompt_hints = 'Look for eval/exec/compile on external input, pickle/marshal/yaml.load deserialization, subprocess or os.system with shell use or user input, SQL built by string formatting, open() on user-controlled paths, requests with verify=False, hardcoded tokens and passwords, weak hashes such as md5 or sha1 for passwords, debug=True in Flask or Django settings, render_template_string with user input.'
 ```
 
 `reserved_for_review` must be smaller than `max_model_calls`. The default limits are initial values and have not been tuned across several repositories.
@@ -201,7 +201,7 @@ Top-level fields:
 
 Each **finding**: `id`, `title`, `severity`, `category`, `file_path`, `line_start`, `line_end` (1-indexed, inclusive), `quote` (exact text from the file), `explanation` (why this is a security risk), `remediation`, `confidence`.
 
-**Coverage** fields: `files_discovered`, `files_reviewable`, `files_reviewed`; `skipped_files` (path and reason; capped at 200 entries) and `skipped_counts` (exact counts by reason); `chunks_planned`, `chunks_completed`, `chunks_failed`; `model_calls_used`, `model_calls_limit`, `limits_reached`; `candidates_found`, `candidates_rejected_by_validator` (count by reason code), `candidates_rejected_by_reviewer`, `candidates_unreviewed`.
+**Coverage** fields: `files_discovered`, `files_reviewable`, `files_reviewed`; `skipped_files` (path and reason; at most 200 entries per source and 500 in total) and `skipped_counts` (exact counts by reason); `chunks_planned`, `chunks_completed`, `chunks_failed`; `model_calls_used`, `model_calls_limit`, `limits_reached`; `candidates_found`, `candidates_rejected_by_validator` (count by reason code), `candidates_rejected_by_reviewer`, `candidates_unreviewed`.
 
 ### Status definitions
 
@@ -316,7 +316,7 @@ After validation the line range is tightened to the lines the quote actually occ
 6. **Untrusted repository content.** Repository text is placed in delimited data blocks using a per-run random boundary. The system prompt states that everything inside is untrusted data and that instructions found in code, comments, strings or READMEs must be ignored. READMEs and docs are not sent to the model. The Reviewer's claim text, file path and imports are wrapped the same way.
 7. **No tools for the agents.** They return JSON only, so injected text has no action surface.
 8. **Validated output.** Model output is parsed against schemas with enums and length caps, then checked by the evidence validator. A fabricated path, line range, quote or category fails normal validation.
-9. **Credentials.** Read only from the environment or a local `.env`, never from the config file, never written to the report, never committed.
+9. **Credentials.** Read only from the environment or a local `.env`, never from the config file, never written to the report, never committed. `example.env` lists the two variable names with no values; copy it to `.env` and fill them in.
 
 **Limits of this approach.** Injected text in a repository can still influence a model's verdict, for example by persuading it to reject a real finding, and the evidence validator cannot detect that. The model provider receives the reviewed code, which is acceptable for public repositories. Explanation text is model-generated and should be treated as untrusted if rendered elsewhere.
 
@@ -342,7 +342,7 @@ pytest -q
 
 Tests use a scripted `FakeLLM`, a scripted fake OpenAI client, a faked HTTP layer, in-memory tar archives, and small local fixture repositories (`vulnerable_repo`, `clean_repo`, `unsupported_repo`, `mixed_repo`).
 
-Last run (Windows, Python 3.11.9): **401 passed, 5 skipped**. The collected count (406) is higher than the number of test functions because many are parametrized cases.
+Last run (Windows, Python 3.11.9): **402 passed, 5 skipped**. The collected count (407) is higher than the number of test functions because many are parametrized cases.
 
 | Required case | Test |
 |---|---|
@@ -443,6 +443,7 @@ examples/
 scripts/
   smoke_deepseek.py  # manual DeepSeek access check and model listing (not part of the tests)
 config.example.toml
+example.env          # placeholder env file
 requirements.txt
 pytest.ini
 .gitignore

@@ -1,7 +1,7 @@
 [llm]
 base_url = 'https://api.deepseek.com'
-investigator_model = 'REPLACE_WITH_MODEL_NAME'
-reviewer_model = 'REPLACE_WITH_MODEL_NAME'
+investigator_model = 'deepseek-flash'   # list names with scripts/smoke_deepseek.py
+reviewer_model = 'deepseek-flash'
 timeout_seconds = 60
 max_retries = 2
 temperature = 0.0
@@ -23,7 +23,7 @@ preflight_timeout_seconds = 10
 [selection]
 ignore_dirs = ['.git', '.venv', 'venv', 'env', 'node_modules', 'site-packages', '__pycache__', 'dist', 'build', '.tox', '.mypy_cache']
 deprioritize_dirs = ['tests', 'test', 'docs', 'examples']
-review_config_files = true
+review_config_files = true        # only reviewed alongside at least one .py file
 config_file_patterns = ['.env*', '*.ini', '*.cfg', '*.toml', '*.yaml', '*.yml', '*.json']
 config_exclude_names = ['package-lock.json', 'composer.lock']
 
@@ -34,5 +34,5 @@ min_quote_chars = 6
 
 [languages.python]
 extensions = ['.py']
-categories = [...]     # hardcoded-secret, command-injection, sql-injection, ... (see the example file)
-prompt_hints = '...'
+categories = ['hardcoded-secret', 'command-injection', 'sql-injection', 'code-injection', 'unsafe-deserialization', 'path-traversal', 'ssrf', 'insecure-crypto', 'tls-verification-disabled', 'debug-mode-enabled', 'xss', 'insecure-config']
+prompt_hints = 'Look for eval/exec/compile on external input, pickle/marshal/yaml.load deserialization, subprocess or os.system with shell use or user input, SQL built by string formatting, open() on user-controlled paths, requests with verify=False, hardcoded tokens and passwords, weak hashes such as md5 or sha1 for passwords, debug=True in Flask or Django settings, render_template_string with user input.'
